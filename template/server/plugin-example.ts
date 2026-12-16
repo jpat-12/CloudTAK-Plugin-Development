@@ -1,20 +1,25 @@
+/* eslint-disable */
+// ^ Must stay line 1. CloudTAK 14 lints routes with oxlint (no-explicit-any is an error), 13.x
+//   with eslint; both honour this comment. A plugin can't satisfy every version's house rules,
+//   so it opts out and relies on its own checks (AGENTS.md R7).
+//
 // CloudTAK plugin — example scaffold (server half).
 //
-// Once installed, this file lands at:  CloudTAK/api/routes/plugin-example.ts
-// CloudTAK auto-loads every file in api/routes/ at boot via schema.load('./routes/'), so simply
-// dropping this here adds the endpoints below under /api. See ../../docs/03-server-routes.md.
+// Once installed, this file lands at:
+//   CloudTAK 14.x / 13.1xx:  CloudTAK/api/stateless/routes/plugin-example.ts   (as written here)
+//   CloudTAK <= ~13.19:      CloudTAK/api/routes/plugin-example.ts            (install.sh rewrites
+//                            the two CloudTAK imports to ../lib/auth.js and ../lib/config.js)
+// CloudTAK loads every file in that folder at boot (schema.load), so dropping this here adds the
+// endpoints below under /api. See ../../docs/03-server-routes.md.
 //
-// /* eslint-disable */ : CloudTAK lints route files with house rules that change between
-// versions (brace style, etc.). A plugin can't satisfy every version, so we opt out and rely
-// on this plugin repo's own typecheck/lint for correctness. (AGENTS.md R7.)
-/* eslint-disable */
+// Only a compiled-in plugin can have this half: a CloudTAK 14 runtime bundle is browser code only.
 import { Type } from '@sinclair/typebox';
 import { sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import Schema from '@openaddresses/batch-schema';
 import Err from '@openaddresses/batch-error';
-import Auth from '../lib/auth.js';
-import Config from '../lib/config.js';
+import Auth from '../../common/auth.js';
+import type Config from '../config.js';
 
 // Response/row shape, mirrored by the web client (plugin/lib/api-client.ts).
 const Widget = Type.Object({

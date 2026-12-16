@@ -1,27 +1,54 @@
 # 03 — Server routes (the backend half)
 
-When your plugin needs to persist data, proxy an external system, or expose `/api/...`
-endpoints, you add a **server route file** to CloudTAK's `api/routes/`. CloudTAK auto-loads
+When your plugin needs its own tables, a proxy that holds a secret, or its own `/api/...`
+endpoints, you add a **server route file** to CloudTAK's routes folder. CloudTAK loads
 everything there at boot, so a plugin backend is just one (or a few) `*.ts` files. Verified
-against **CloudTAK 13.14.1**.
+against **CloudTAK 14.17.3**: the [`template/`](../template/) route below type-checks with
+CloudTAK's `tsc` and passes its oxlint.
 
 > You only need this half if the web half can't do the job client-side. Pure UI/map plugins
-> skip it entirely.
+> skip it entirely, and should usually be runtime bundles.
+
+---
+
+## Server-side plugins in CloudTAK 14
+
+CloudTAK 14's new plugin system (runtime bundles, `/api/plugin`) is **browser-only**. A bundle is
+`manifest.json` + one `index.js`; the server stores it and hands it to clients, and never runs
+it. There is no API for a bundle to add routes, run SQL or hold a secret, and none is announced
+in the changelog up to 14.17.3. A bundle also can't import CloudTAK's `std()`, so even calling a
+route someone else installed means re-implementing auth from internals.
+
+So, as of 14.17.3:
+
+| You need | Use |
+|---|---|
+| Your own `/api/...` endpoints, your own Postgres tables, a secret kept on the server | **Compiled-in plugin with a server half** (this page, [`template/`](../template/)). Requires an API image rebuild to install or update. |
+| A small amount of config or shared state that admins set and everyone reads | **Runtime bundle + `api.settings`**: ≤ 1 MB a value, ≤ 5 MB a plugin, admin-only writes ([`02`](02-plugin-api-reference.md#apisettings--per-plugin-server-storage-runtime-bundles-1470)). No rebuild. |
+| Data from another host | **`POST /api/proxy`** (admin whitelists the origin under the Plugin Proxy config) or `GET /api/proxy/image`. Works from either model; a bundle needs the user's token to call it, which `PluginAPI` doesn't expose, so in practice this is easiest from a compiled-in plugin. |
+| Per-user state on one device | Browser storage (IndexedDB/localStorage), either model. |
+
+Why not just ship routes alongside a bundle? Because "installing" them still means copying a
+file into `api/stateless/routes/` and rebuilding the image, so you are back to a compiled-in
+install, with two version numbers to keep in step. If you need a server half, make the whole
+plugin compiled in.
 
 ---
 
 ## How routes are loaded
 
-`api/index.ts` calls:
+The stateless API (`api/stateless/lib/server/api.ts`) calls:
 
 ```ts
-await schema.load(new URL('./routes/', import.meta.url), config, { silent: !!config.silent });
+await schema.load(new URL('../../routes/', import.meta.url), config, { silent: !!config.silent });
 ```
 
-Every file in `api/routes/` that default-exports a `router` function is mounted under `/api`.
-Your plugin drops `plugin-<name>.ts` there (an installer copies it — see
+i.e. every file in **`api/stateless/routes/`** that default-exports a `router` function is
+mounted under `/api` (13.x before the stateful/stateless split: `api/routes/`, loaded from
+`api/index.ts`). Your plugin drops `plugin-<name>.ts` there (an installer copies it — see
 [`04-build-install-deploy.md`](04-build-install-deploy.md)). Name it distinctively
-(`plugin-<name>.ts`) so it can't collide with a core route file.
+(`plugin-<name>.ts`) so it can't collide with a core route file. In a split deployment the
+stateless API tasks are the ones that load it; the stateful hub doesn't serve routes.
 
 ---
 
@@ -33,12 +60,12 @@ request/response schemas, `@openaddresses/batch-error` (`Err`) for errors, and a
 object that carries the DB and models.
 
 ```ts
-/* eslint-disable */                       // ← opt out of CloudTAK's version-specific route lint
+/* eslint-disable */                       // ← line 1: opt out of CloudTAK's route lint (oxlint honours it)
 import { Type } from '@sinclair/typebox';
 import Schema from '@openaddresses/batch-schema';
 import Err from '@openaddresses/batch-error';
-import Auth from '../lib/auth.js';          // note: .js — these import CloudTAK's compiled libs
-import Config from '../lib/config.js';
+import Auth from '../../common/auth.js';   // .js — NodeNext resolution of CloudTAK's own .ts
+import type Config from '../config.js';    // ConfigStateless (13.x: import Config from '../lib/config.js')
 
 export const Widget = Type.Object({
     id:   Type.String(),
@@ -92,9 +119,21 @@ Key points:
 - Always wrap handlers in `try/catch` and finish errors with `Err.respond(err, res)`. Throw
   `new Err(<status>, null, '<message>')` for expected failures (e.g. `new Err(404, null, 'Not
   found')`).
-- `/* eslint-disable */` at the top: CloudTAK lints route files with house rules that differ
-  between versions (brace style, etc.). A plugin can't satisfy every version, so opt out and
-  rely on your plugin repo's own typecheck/lint (`AGENTS.md` R7).
+- `/* eslint-disable */` as **line 1**: CloudTAK 14 lints routes with oxlint
+  (`api/.oxlintrc.json`: `no-explicit-any`, `no-floating-promises` and more are errors), 13.x
+  with eslint and different house rules. Both honour the comment. Rely on your plugin repo's own
+  typecheck/lint and on CloudTAK's `tsc`, which still type-checks the file (`AGENTS.md` R7).
+
+### Imports by CloudTAK layout
+
+| Layout | Routes folder | Auth | Config |
+|---|---|---|---|
+| 14.x, 13.1xx (`app/` + `api/stateless/`) | `api/stateless/routes/` | `import Auth from '../../common/auth.js'` | `import type Config from '../config.js'` |
+| 13.77.x (`api/web/` + `api/stateless/`) | `api/stateless/routes/` | same | same |
+| ≤ ~13.19 (`api/web/` + `api/routes/`) | `api/routes/` | `import Auth from '../lib/auth.js'` | `import Config from '../lib/config.js'` |
+
+Write the file for 14 and let the installer rewrite the two imports for the oldest layout, as
+[`template/install.sh`](../template/install.sh) does.
 
 ---
 
@@ -108,8 +147,10 @@ const profile = await config.models.Profile.from(user.email);
 
 The web half's `std()` attaches the logged-in user's bearer token automatically, so an
 authenticated CloudTAK session "just works" against your route. There's also
-`Auth.as_resource` for connection/service tokens — read `api/lib/auth.ts` for the variants in
-your version.
+`Auth.as_resource` for connection/service tokens — read `api/common/auth.ts` (13.x:
+`api/lib/auth.ts`) for the variants in your version. For an admin-only endpoint, add
+`security: Auth.security({ admin: true })` to the definition (as CloudTAK's own
+`routes/plugin.ts` does) and check `user.access === AuthUserAccess.ADMIN` in the handler.
 
 ---
 
@@ -117,7 +158,7 @@ your version.
 
 `config` carries:
 
-- **`config.pg`** — a Drizzle `PgDatabase` over CloudTAK's Postgres. Run raw SQL with
+- **`config.pg`** — a `@openaddresses/batch-generic` `Pool`, which is Drizzle over CloudTAK's Postgres. Run raw SQL with
   `config.pg.execute(sql\`…\`)`. Own your tables with `CREATE TABLE IF NOT EXISTS` (idempotent;
   runs on every load) so they survive image rebuilds without touching CloudTAK's migrations:
 
@@ -163,11 +204,24 @@ browser).
 
 ---
 
+### Migrations and removal
+
+CloudTAK's Drizzle migrations (`api/migrations/`) belong to CloudTAK: don't add files there.
+`CREATE TABLE IF NOT EXISTS` covers creation; for a later column, add an idempotent
+`ALTER TABLE myplugin_widgets ADD COLUMN IF NOT EXISTS …` next to it. Uninstalling the plugin
+leaves its tables in place (deliberately: the data survives a reinstall); document a
+`DROP TABLE` for admins who want it gone.
+
+---
+
 ## Calling your route from the web half: `std()`
 
-The web half calls the API through `std()` (from `api/web/src/std.ts`), which attaches the
-user's bearer token and standardizes errors. Because it's a CloudTAK internal, import it by
-relative path and isolate calls in a `lib/` client (`AGENTS.md` §4).
+The web half calls the API through `std()` (from `app/src/std.ts`; 13.x `api/web/src/std.ts`),
+which attaches the user's bearer token and standardizes errors. Because it's a CloudTAK
+internal, import it by relative path and isolate calls in a `lib/` client (`AGENTS.md` §4).
+CloudTAK 14.16 moved its own code to the typed `server` client, which only knows core routes;
+`std()` is still exported in 14.17.3 and `plugin.ts` itself uses it, but check it on every
+upgrade. A runtime bundle can't import either.
 
 ```ts
 import { std } from '../../../src/std.ts';
@@ -198,8 +252,27 @@ dispatcher plugin's `lib/events-client.ts` mirrors `server/plugin-dispatcher.ts`
 ## Checklist for a server route file
 
 - [ ] Filename `plugin-<name>.ts`, default-exports `async function router(schema, config)`.
-- [ ] `/* eslint-disable */` at the top (R7).
+- [ ] `/* eslint-disable */` as line 1 (R7).
+- [ ] Imports match the target layout (table above).
 - [ ] Every endpoint has `query`/`body`/`res` TypeBox schemas and `name`/`group`/`description`.
 - [ ] Every handler validates auth (`Auth.as_user`) and wraps in `try/catch` → `Err.respond`.
 - [ ] Own tables created with `CREATE TABLE IF NOT EXISTS`, names prefixed with your plugin.
 - [ ] A matching typed `lib/<thing>-client.ts` in the web half using `std()`.
+
+---
+
+## Worked example
+
+[`template/`](../template/) is a complete two-half plugin with a server route and a DB table:
+
+- [`template/server/plugin-example.ts`](../template/server/plugin-example.ts) — `GET` and
+  `POST /api/example/widgets`, `Auth.as_user` on both, TypeBox schemas, and an idempotent
+  `CREATE TABLE IF NOT EXISTS example_widgets` at load.
+- [`template/plugin/lib/api-client.ts`](../template/plugin/lib/api-client.ts) — the typed
+  `std()` client the panel uses.
+- [`template/install.sh`](../template/install.sh) — puts the route in the right folder for the
+  detected layout and rewrites the imports for the oldest one.
+
+Verified on 14.17.3 with `install.sh --no-build`, then CloudTAK's `tsc --noEmit` and
+`oxlint --type-aware` in `api/`, and `vue-tsc` + eslint in `app/`. Not run against a live
+database or in an image build.

@@ -8,31 +8,39 @@ client for the [TAK](https://tak.gov) — Team Awareness Kit — ecosystem).
 This repo is documentation + a copy-paste template. It is **not** itself a plugin you
 install. Use it to understand the plugin contract, then build your own plugin against it.
 
-> Verified against **CloudTAK 13.14.1**. The plugin API is young and still moving — see
-> [`docs/01-architecture.md`](docs/01-architecture.md#versioning--stability) for how to
-> pin and survive version drift.
+> Verified against **CloudTAK 14.17.3** (2026-12-15). CloudTAK 14 added runtime plugin bundles,
+> moved the source tree and changed how compiled-in plugins must be laid out:
+> **[`docs/00-cloudtak-14.md`](docs/00-cloudtak-14.md)** lists what changed. The plugin API is
+> still moving — see [`docs/01-architecture.md`](docs/01-architecture.md#versioning--stability)
+> for how to pin and survive version drift.
 
 ---
 
 ## TL;DR — what a CloudTAK plugin is
 
-A CloudTAK plugin has up to **two halves**, deployed into two different places in a
-CloudTAK source checkout:
+Since CloudTAK 14.2 there are two ways to ship a plugin:
 
-| Half | Lives in | What it does | Required? |
-|------|----------|--------------|-----------|
-| **Web plugin** | `api/web/plugins/<name>/` | A Vue 3 + TypeScript module. Adds menu items, routes/panels, floating panes, bottom-bar widgets, map markers. | Yes |
-| **Server routes** | `api/routes/*.ts` | Express/TypeBox route files that add `/api/...` endpoints (own DB tables, proxies, etc). | Only if your plugin needs its own backend |
+| Model | What you ship | Install | Server half? |
+|-------|---------------|---------|--------------|
+| **Runtime bundle** | `.tar.gz` (`manifest.json` + `index.js`) built with `@tak-ps/plugin` | Admin uploads it (Admin → Plugins); users opt in under Settings → Plugins. No rebuild. | No — browser code only |
+| **Compiled in** | Source files copied into a CloudTAK checkout | Copy both halves, rebuild the API image | Yes |
 
-Both halves are **compiled into the CloudTAK image at build time** — there is no runtime
-plugin loader, no `.zip` upload, no hot install. "Installing" a plugin means copying files
-into the CloudTAK tree and **rebuilding the API container**. See
+A compiled-in plugin has up to **two halves**, deployed into two places in a CloudTAK checkout:
+
+| Half | Lives in (CloudTAK 14) | What it does | Required? |
+|------|------------------------|--------------|-----------|
+| **Web plugin** | `app/plugins-local/<name>/` + one-line `app/plugins/<name>.ts` | A Vue 3 + TypeScript module. Adds menu items, routes/panels, map controls, floating panes, bottom-bar widgets, map markers. | Yes |
+| **Server routes** | `api/stateless/routes/*.ts` | Express/TypeBox route files that add `/api/...` endpoints (own DB tables, proxies, etc). | Only if your plugin needs its own backend |
+
+Both halves are **compiled into the CloudTAK image at build time**. "Installing" means copying
+files into the CloudTAK tree and **rebuilding the API container**. A plain folder in
+`app/plugins/` is silently dropped from the Docker build on 14.x — hence `plugins-local/`. See
 [`docs/04-build-install-deploy.md`](docs/04-build-install-deploy.md).
 
 The smallest possible plugin is one file:
 
 ```ts
-// api/web/plugins/hello.ts
+// app/plugins/hello.ts   (compiled in; as a runtime bundle, import from '@tak-ps/cloudtak')
 import type { App } from 'vue';
 import type { PluginAPI, PluginInstance } from '../plugin.ts';
 
@@ -49,26 +57,31 @@ export default class HelloPlugin implements PluginInstance {
 
 ## Read this in order
 
+0. **[`docs/00-cloudtak-14.md`](docs/00-cloudtak-14.md)** — what changed in CloudTAK 14:
+   runtime bundles vs compiled in, the moved source tree, the `.dockerignore`/`plugins-local/`
+   layout, `WEB_PLUGINS` changes, new API members, and a porting checklist.
 1. **[`AGENTS.md`](AGENTS.md)** — operating manual for AI agents (and a tight checklist for
    humans). Hard rules, the lifecycle gotchas that will bite you, and a decision tree.
    **Start here if you are an automated agent.**
-2. **[`docs/01-architecture.md`](docs/01-architecture.md)** — how plugins are discovered,
-   built, and driven at runtime; the `install → enable/disable` lifecycle; the two halves;
+2. **[`docs/01-architecture.md`](docs/01-architecture.md)** — the two delivery models; how
+   plugins are discovered, built, and driven at runtime; the `install → enable/disable` lifecycle; the two halves;
    versioning and stability.
 3. **[`docs/02-plugin-api-reference.md`](docs/02-plugin-api-reference.md)** — the complete
-   `PluginAPI` surface with field-by-field schemas (`menu`, `routes`, `map`, `feature`,
-   `breadcrumb`, `float`, `bottomBar`).
+   `PluginAPI` surface with field-by-field schemas (`menu`, `controls`, `routes`, `map`,
+   `feature`, `cot`, `breadcrumb`, `float`, `profile`, `settings`, `bottomBar`).
 4. **[`docs/03-server-routes.md`](docs/03-server-routes.md)** — writing the server half:
-   route files, TypeBox schemas, auth, the database, and the `std()` client the web half
-   uses to call it.
-5. **[`docs/04-build-install-deploy.md`](docs/04-build-install-deploy.md)** — the build
-   pipeline, the native `WEB_PLUGINS` mechanism and its limits, `install.sh`, infra-TAK, and
-   the service-worker refresh gotcha.
+   route files, TypeBox schemas, auth, the database, the `std()` client the web half
+   uses to call it, and what CloudTAK 14 does and doesn't offer server-side.
+5. **[`docs/04-build-install-deploy.md`](docs/04-build-install-deploy.md)** — building and
+   uploading a runtime bundle; the compiled-in pipeline, `WEB_PLUGINS` and its limits,
+   `install.sh` and the `plugins-local/` layout, infra-TAK, and the service-worker gotcha.
 6. **[`docs/05-recipes.md`](docs/05-recipes.md)** — task-oriented cookbook: add a menu panel,
    drop a CoT marker on the map, add an API endpoint, open a floating pane, add a bottom-bar
    widget, stream features reactively.
-7. **[`template/`](template/)** — a minimal, correct, copy-paste plugin (web + server +
-   `install.sh`) you can rename and build on.
+7. **[`docs/06-troubleshooting.md`](docs/06-troubleshooting.md)** — running the build's checks
+   locally, lint rules, CSP, `WEB_PLUGINS` limits, common build/load and bundle-upload errors.
+8. **[`template/`](template/)** — a minimal, correct, copy-paste compiled-in plugin (web +
+   server route + DB table + layout-detecting `install.sh`) you can rename and build on.
 
 ## Reference implementations to read
 
@@ -76,7 +89,9 @@ export default class HelloPlugin implements PluginInstance {
 - The **CloudTAK Dispatcher plugin** (`cloudtak-dispatcher-plugin`) — a full real-world
   plugin: two halves, its own Postgres tables, map markers routed into DataSync feeds,
   mission chat. The single best worked example of everything in these docs.
-- **`api/web/plugins/example.ts`** inside the CloudTAK repo — the upstream no-op example.
-- **`dfpc-coe/CloudTAK-Plugin-Sample`** on GitHub — the upstream canonical sample plugin.
-- The contract itself: **`api/web/plugin.ts`** in the CloudTAK repo is the source of truth.
+- **`app/plugins/example.ts`** inside the CloudTAK repo — the upstream no-op example.
+- **`dfpc-coe/CloudTAK-Plugin-Sample`** on GitHub — the upstream sample, a runtime bundle since
+  December 2026, built with **`@tak-ps/plugin`** (`dfpc-coe/plugin-base`).
+- The contract itself: **`app/plugin.ts`** in the CloudTAK repo (13.x: `api/web/plugin.ts`) is
+  the source of truth.
   When these docs and that file disagree, the file wins — tell me and I'll fix the docs.

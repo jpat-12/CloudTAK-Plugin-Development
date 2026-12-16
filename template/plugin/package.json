@@ -7,10 +7,10 @@
         "lint":  "eslint .",
         "check": "vue-tsc --noEmit"
     },
-    "//": "These are dev-only deps so the plugin can typecheck/lint against CloudTAK's web types in isolation. At build time the plugin is compiled INSIDE CloudTAK, which provides the real versions. '@tak-ps/cloudtak' points at your local CloudTAK checkout's api/web — adjust the relative path to where your CloudTAK lives, or use the published package.",
+    "//": "These are dev-only deps so the plugin can typecheck/lint against CloudTAK's web types in isolation. At build time the plugin is compiled INSIDE CloudTAK, which provides the real versions. '@tak-ps/cloudtak' points at your local CloudTAK checkout's app/ (CloudTAK 14; api/web on 13.x before 13.102) — adjust the relative path to where your CloudTAK lives. install.sh does not copy this file into CloudTAK. The authoritative check is CloudTAK's own: see ../../docs/06-troubleshooting.md.",
     "devDependencies": {
         "@eslint/js":                        "^10.0.1",
-        "@tak-ps/cloudtak":                  "file:../../../CloudTAK/api/web",
+        "@tak-ps/cloudtak":                  "file:../../../CloudTAK/app",
         "@tak-ps/node-cot":                  "^12.3.0",
         "@tabler/icons-vue":                 "^3.31.0",
         "@typescript-eslint/eslint-plugin":  "^8.52.0",
