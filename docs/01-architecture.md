@@ -1,108 +1,138 @@
 # 01 — Architecture
 
 How CloudTAK plugins are discovered, built, and run. Read this once and the rest of the docs
-are reference. Verified against **CloudTAK 13.14.1**.
+are reference. Verified against **CloudTAK 14.17.3**. Coming from 13.x? Read
+[`00-cloudtak-14.md`](00-cloudtak-14.md) first.
 
 ---
 
-## The two halves
+## Two delivery models
 
-CloudTAK ships as a single repo with an Express/Node **API** (`api/`) that also serves a
-Vue 3 **web client** (`api/web/`). A plugin can extend either or both:
+Since 14.2 a web plugin reaches users in one of two ways:
+
+- **Runtime bundle.** Built with `@tak-ps/plugin` into a `.tar.gz` (`manifest.json` + one
+  `index.js`), uploaded by an admin, and loaded by each client at runtime (web, iOS, Android).
+  No CloudTAK rebuild. Browser code only.
+- **Compiled in.** Source files copied into a CloudTAK checkout and baked into the API image by a
+  rebuild. Everyone gets it. The only model that can carry a server half.
+
+Both use the same contract (`PluginStatic` / `PluginInstance` / `PluginAPI` from `app/plugin.ts`)
+and the same lifecycle. The rest of this page covers both; differences are called out.
+
+---
+
+## The two halves (compiled-in plugins)
+
+CloudTAK 14 is one repo with an Express/Node **API** (`api/`) and a Vue 3 **web client**
+(`app/`), built into one image:
 
 ```
 CloudTAK/
+  app/
+    plugin.ts                ← THE CONTRACT (PluginAPI, PluginInstance, config types)
+    src/main.ts              ← plugin discovery (build-time glob) and lifecycle wiring
+    src/plugin-loader.ts     ← installPlugin(), runtime bundle loading, enable/disable
+    src/std.ts               ← std() / server: authed API clients (internal)
+    plugins/                 ← <name>.ts files only reach the Docker build (.dockerignore)
+      example.ts             ← upstream no-op example
+      <name>.ts              ← your one-line shim → ../plugins-local/<name>/index.ts
+    plugins-local/<name>/    ← WEB HALF of a multi-file plugin (see 00-cloudtak-14.md §3)
   api/
-    index.ts                 ← boots Express, calls schema.load('./routes/')
-    routes/                  ← SERVER HALF lands here: plugin-<name>.ts
-    web/
-      plugin.ts              ← THE CONTRACT (PluginAPI, PluginInstance, config types)
-      src/main.ts            ← the plugin loader (discovery + lifecycle)
-      src/std.ts             ← std(): authed fetch the web half uses to call the API
-      plugins/               ← WEB HALF lands here: <name>/index.ts  or  <name>.ts
-        example.ts           ← upstream no-op example
+    index.ts                 ← boots the stateful hub and/or the stateless API
+    stateless/lib/server/api.ts ← schema.load('../../routes/') = api/stateless/routes/
+    stateless/routes/        ← SERVER HALF lands here: plugin-<name>.ts
+    common/auth.ts           ← Auth.as_user() etc.
+  .dockerignore              ← app/plugins/* except *.ts and README.md
 ```
 
-- **Web half** → `api/web/plugins/<name>/` — a Vue/TS module. This is the part everyone calls
-  "the plugin." Required.
-- **Server half** → `api/routes/*.ts` — optional Express route files, only if your plugin
-  needs its own `/api/...` endpoints (its own DB tables, a proxy to an external system, etc).
+- **Web half** → a Vue/TS module. This is the part everyone calls "the plugin." Required.
+- **Server half** → optional route files, only if your plugin needs its own `/api/...`
+  endpoints (its own DB tables, a proxy that holds a secret, etc).
 
-They are independent: a web-only plugin is complete on its own; a server route with no web
-half is just an API extension. Most non-trivial plugins ship both and the web half talks to
-the server half over HTTP via `std()`.
+Most non-trivial compiled-in plugins ship both, and the web half calls the server half over
+HTTP via `std()`. A runtime bundle has no server half and no way to import `std()`
+([`03-server-routes.md`](03-server-routes.md#server-side-plugins-in-cloudtak-14)).
 
 ---
 
-## Discovery & build (web half)
+## Discovery & build
 
-There is **no runtime plugin loader**. Plugins are compiled into the web bundle at build time
-by a static glob in `api/web/src/main.ts`:
+### Compiled in
 
-```ts
-const plugins = import.meta.glob(
-    ['../plugins/*.ts', '../plugins/*/index.ts'],
-    { eager: true }
-);
-```
-
-Implications:
-
-- A plugin must resolve to **`plugins/<name>.ts`** (single file) or
-  **`plugins/<name>/index.ts`** (folder). The entry is always `index.ts` for the folder form.
-  Nesting deeper (`plugins/<name>/plugin/index.ts`) is invisible to the glob — the #1 cause of
-  "installed but never shows up." See [`04-build-install-deploy.md`](04-build-install-deploy.md).
-- Because it's `eager: true` and build-time, **adding/removing a plugin requires rebuilding the
-  API image**. No hot reload, no upload-a-zip.
-- The web build (`npm run check && npm run lint && npm run build` inside `api/web`) compiles
-  *your plugin's source as part of CloudTAK*. If your plugin fails typecheck or lint, the
-  **entire image build fails**. There is no degraded mode. (This is why your plugin's own CI
-  must be clean — see `AGENTS.md` R6.)
-
-The Vite config (`api/web/vite.config.ts`) aliases the public import path:
+A static glob in `app/src/main.ts`:
 
 ```ts
-resolve: { alias: { '@tak-ps/cloudtak': path.resolve(__dirname, './plugin.ts') } }
+const plugins = import.meta.glob(['../plugins/*.ts', '../plugins/*/index.ts'], { eager: true });
 ```
 
-So `import ... from '@tak-ps/cloudtak'` inside a plugin resolves to the contract file.
+- An entry must resolve to **`app/plugins/<name>.ts`** or **`app/plugins/<name>/index.ts`**.
+  Nesting deeper (`plugins/<name>/plugin/index.ts`) is invisible to the glob.
+- **But** the Docker build only receives `app/plugins/*.ts` (`.dockerignore`). A folder copied
+  into `app/plugins/` works locally and is missing from the image. Put the folder in
+  `app/plugins-local/<name>/` and add the shim `app/plugins/<name>.ts`:
+  `export { default } from '../plugins-local/<name>/index.ts';`
+  (`WEB_PLUGINS` clones inside the build, so its folders do reach the glob.)
+- `eager: true` and build-time: **adding/removing a plugin requires rebuilding the API image**.
+- The image build runs `npm run lint && npm run check && npm run build` in `app/`. A plugin that
+  fails type-check fails **the entire image**. `npm run lint` covers `app/plugins/` but not
+  `app/plugins-local/`, so lint that yourself ([`06-troubleshooting.md`](06-troubleshooting.md)).
+
+The Vite config (`app/vite.config.ts`) aliases the public import path:
+
+```ts
+'@tak-ps/cloudtak': path.resolve(import.meta.dirname, './plugin.ts'),
+```
+
+### Runtime bundle
+
+`@tak-ps/plugin` builds your entry (default `index.ts`) into one ES module. Imports of `vue`,
+`vue-router`, `@tak-ps/vue-tabler` and `maplibre-gl` resolve to the client's own copies
+(`globalThis.__CLOUDTAK__`, filled by `initPluginLoader`); everything else is bundled, CSS is
+injected, assets become data URIs. The server stores the bundle in S3; a client that opted in
+stores it on the device and `import()`s it from a `blob:` URL on every start.
 
 ---
 
-## The lifecycle (web half)
+## The lifecycle
 
-Three methods, two of them a repeating toggle. From `api/web/src/main.ts`:
+From `app/src/main.ts` and `app/src/plugin-loader.ts` (14.17.3, trimmed):
 
 ```ts
-const pluginAPI = new PluginAPI(app, router, pinia);
-const pluginInstances = [];
+const api = new PluginAPI(app, router, pinia);
+installCorePlugins(api);                          // CloudTAK's own menu items & map controls
+useMapStore(pinia).menu.seal();
+useMapStore(pinia).controls.seal();
+app.use(router);
 
-// 1) install() — ONCE per plugin at startup. Returns the instance.
-for (const path in plugins) {
-    pluginInstances.push(await plugins[path].default.install(app, pluginAPI));
+initPluginLoader(app, api);
+for (const path in plugins) await installPlugin(path, plugins[path].default);  // compiled in
+void startPlugins();                              // runtime bundles from the device
+
+watch(() => mapStore.isMapLoadedFully, (isLoaded) => setPluginsEnabled(isLoaded), { immediate: true });
+
+// plugin-loader.ts
+async function installPlugin(id, plugin, identity?) {
+    const instance = await plugin.install(host.app, identity ? host.api.scoped(identity) : host.api);
+    if (enabled) await instance.enable();          // map already loaded → enable now
+    instances.set(id, instance);
 }
-
-// 2/3) enable()/disable() — a toggle bound to map readiness.
-//      immediate:true ⇒ first invocation is disable() with isLoaded=false.
-watch(() => mapStore.isLoaded, async (isLoaded) => {
-    for (const inst of pluginInstances) {
-        await (isLoaded ? inst.enable() : inst.disable());
-    }
-}, { immediate: true });
+async function setPluginsEnabled(state) {
+    enabled = state;
+    for (const instance of instances.values()) await (state ? instance.enable() : instance.disable());
+}
 ```
 
 | Method | Called | Purpose | Put here |
 |--------|--------|---------|----------|
-| `static install(app, api)` | once, at startup | one-time setup | **route registration**, build API clients, environment detection. Returns `new MyPlugin(api)`. |
-| `enable()` | when map becomes ready (repeats) | "show my UI" | `menu.add`, `bottomBar.add`, open default floating panes |
-| `disable()` | when map not ready (repeats, **and once before the first enable**) | "hide my UI" | `menu.remove`, `bottomBar.remove`, `float.remove` — **only what enable added** |
+| `static install(app, api)` | once per load | one-time setup | **route registration**, build API clients, environment detection. Returns `new MyPlugin(api)`. |
+| `enable()` | when the map is fully loaded (repeats); right after `install()` if it already is | "show my UI" | `menu.add`, `controls.add`, `bottomBar.add`, map layers, default floating panes |
+| `disable()` | when the map is not loaded (repeats, **and once before the first enable** for compiled-in plugins); when an admin disables/deletes a runtime bundle | "hide my UI" | remove **only what `enable()` added** |
 
 ### The disable-before-enable trap
 
-Because the watcher is `immediate: true` and `mapStore.isLoaded` starts `false`, the very
-first lifecycle call is `disable()`. If `disable()` tears down a **route**, the subsequent
-`enable()` calls `menu.add` against a now-missing route and silently fails ("route not
-found"). The fix the real plugins use:
+For compiled-in plugins the watcher is `immediate: true` and the map isn't loaded yet, so the
+first lifecycle call is `disable()`. If `disable()` tears down a **route**, the following
+`enable()` calls `menu.add` against a missing route and it fails ("route not found"). Fix:
 
 ```ts
 static async install(app, api) {
@@ -111,31 +141,33 @@ static async install(app, api) {
 }
 async enable()  { this.api.menu.add({ key: MENU_KEY, route: ROUTE_NAME, /* … */ }); }
 async disable() { try { this.api.menu.remove(MENU_KEY); } catch { /* map not loaded */ } }
-//   ^ note: removes the MENU item only. The ROUTE stays, registered once in install().
 ```
 
 **Rule:** routes are registered once in `install()` and never removed; `enable`/`disable`
-only manage the menu/bottom-bar/float surface.
+manage the menu/controls/bottom-bar/float surface. (Upstream's runtime sample instead adds the
+route in `enable()` and removes it with `api.router.removeRoute()` in `disable()`. That also
+works because it re-adds the route before `menu.add` every time; the `install()` pattern is
+simpler and safe in both models.)
 
 ---
 
-## Server half: route loading
+## Server half: route loading (compiled in only)
 
-CloudTAK auto-loads every file in `api/routes/` at boot (`api/index.ts`):
+The stateless API loads every file in `api/stateless/routes/` at boot
+(`api/stateless/lib/server/api.ts`):
 
 ```ts
-await schema.load(new URL('./routes/', import.meta.url), config, { silent: !!config.silent });
+await schema.load(new URL('../../routes/', import.meta.url), config, { silent: !!config.silent });
 ```
 
-So a plugin's server half is just: **drop `plugin-<name>.ts` into `api/routes/`**. Each file
-default-exports `async function router(schema, config)` and registers endpoints on `schema`.
-Full pattern, auth, DB access, and the `std()` client in
+So a plugin's server half is: **drop `plugin-<name>.ts` into `api/stateless/routes/`** (13.x
+before the API split: `api/routes/`). Each file default-exports
+`async function router(schema, config)`. Full pattern in
 [`03-server-routes.md`](03-server-routes.md).
 
-Server route files are compiled and linted by the **API** build (separate from the web build),
-again with no degraded mode: a broken route file fails the image build. CloudTAK's route lint
-rules change between versions, so plugin route files opt out with `/* eslint-disable */` at the
-top and rely on the plugin repo's own checks (`AGENTS.md` R7).
+The API build runs `npm run lint` (oxlint) then `tsc`. A broken route file fails the image.
+Plugin route files start with `/* eslint-disable */` (oxlint honours it) and rely on the plugin
+repo's own checks (`AGENTS.md` R7).
 
 ---
 
@@ -144,15 +176,15 @@ top and rely on the plugin repo's own checks (`AGENTS.md` R7).
 ```
 ┌─────────────────────────── Browser (CloudTAK web client) ───────────────────────────┐
 │  Vue app                                                                             │
-│   ├─ core CloudTAK UI                                                                │
-│   └─ your plugin (menu item → route/panel component)                                 │
-│         │  std('/api/your-thing', { method, body })   ← bearer token auto-attached   │
-│         │  mapStore.worker.db.add(cot)                ← place CoT markers             │
+│   ├─ core CloudTAK UI (core plugins: menu, controls)                                 │
+│   ├─ compiled-in plugin → std('/api/your-thing')     ← bearer token auto-attached     │
+│   │                     → mapStore.worker.db.add(cot) ← place CoT markers (internal)  │
+│   └─ runtime bundle     → api.settings / api.feature / api.map … (PluginAPI only)     │
 └─────────┼───────────────────────────────────────────────────────────────────────────┘
-          │ HTTPS
+          │ HTTPS (CSP connect-src 'self': same origin only; other hosts via /api/proxy)
 ┌─────────▼───────────────────────── CloudTAK API (Node/Express) ─────────────────────┐
-│  schema.load('./routes/')                                                            │
-│   ├─ core routes (/api/marti/…, /api/profile, …)                                     │
+│  schema.load('api/stateless/routes/')                                                │
+│   ├─ core routes (/api/marti/…, /api/profile, /api/plugin/…, /api/proxy, …)          │
 │   └─ your plugin-<name>.ts  →  /api/your-thing                                        │
 │         ├─ Auth.as_user(config, req)      ← validate the bearer token                │
 │         ├─ config.pg.execute(sql`…`)      ← your own Postgres tables                  │
@@ -161,37 +193,31 @@ top and rely on the plugin repo's own checks (`AGENTS.md` R7).
 ```
 
 The web half never holds a service credential. It carries the **logged-in user's bearer
-token**, which `std()` attaches automatically and which the server half validates with
-`Auth.as_user`.
+token**, which `std()` attaches and the server half validates with `Auth.as_user`.
 
 ---
 
 ## Versioning & stability
 
-The plugin API is **young and still expanding** — the CloudTAK changelog shows menu/router,
-then `feature`/`map`, then `FloatingPane`, breadcrumbs, CSP proxy mode, and the bottom bar all
-landing across successive releases. Treat it as a moving target:
+The plugin API is still moving: 14.x alone added runtime bundles, `controls`, `settings`,
+history styling and menu ordering, and removed `api_version` from bundle manifests. Treat it
+as a moving target:
 
-- **Pin a minimum version.** State the lowest CloudTAK you've tested against in your README
-  (the dispatcher plugin, for instance, requires `13.2+`). Don't assume an API that isn't in
-  the contract file of the version you're targeting.
-- **The contract file is truth.** `api/web/plugin.ts` at the version you're building against
-  defines what exists. Read it; don't trust memory or these docs over it.
-- **Public surface is stable-ish; internals are not.** `PluginAPI` members rarely break.
-  Relative-path reach-ins (`../../../src/...`, `mapStore.worker.db`, `SubscriptionChat`) break
-  freely between versions — wrap them in `lib/` and re-verify on each bump (`AGENTS.md` §4).
-- **Server route house-style changes between versions** — hence `/* eslint-disable */` on
-  shipped route files.
+- **Pin a version.** State the CloudTAK version you tested in your README. For a bundle, set the
+  `cloudtak` semver range (e.g. `>=14.7.0`): the server refuses the upload and clients refuse to
+  load it outside that range.
+- **The contract file is truth.** `app/plugin.ts` at your target tag (or the TypeDoc upstream
+  publishes from it) defines what exists. Don't trust memory or these docs over it.
+- **Public surface is stable-ish; internals are not.** Relative reach-ins (`../../../src/...`,
+  `mapStore.worker.db`, `SubscriptionChat`, `std()`) break between versions — wrap them in
+  `lib/` and re-verify on each bump (`AGENTS.md` §4). Bundles can't use them at all.
 
 ---
 
 ## Mental model summary
 
-- A plugin is **additive source** copied into a CloudTAK checkout, then **baked into the image
-  by a rebuild**. It is not a runtime artifact.
-- The **web half** is discovered by a build-time glob and driven by `install → (enable ⇄
-  disable)`. Routes in `install`, UI in `enable`, teardown the UI (not routes) in `disable`.
-- The **server half** is auto-loaded route files giving you `/api/...` endpoints, your own DB,
-  and access to CloudTAK's models, behind the user's auth.
-- The web half talks to the server half with `std()`; both fail loudly (build break) rather
-  than silently, so keep them clean.
+- **Runtime bundle**: a built `.tar.gz` an admin uploads; users opt in; no rebuild; browser
+  code only; `PluginAPI` is all you get (plus `api.settings`).
+- **Compiled in**: source copied into `app/plugins-local/<name>/` (+ shim) and
+  `api/stateless/routes/`, then an image rebuild. Can have a server half and reach internals.
+- Both: `install` once (routes), `enable` shows UI, `disable` hides exactly that UI.

@@ -2,8 +2,11 @@
 
 Task-oriented, copy-paste snippets for the things plugins actually do. Each assumes a class
 implementing `PluginInstance` with `this.api: PluginAPI`. Public-API recipes use
-`@tak-ps/cloudtak`; recipes marked **(internal reach-in)** use relative CloudTAK imports —
-wrap those in `lib/` and re-verify on each CloudTAK upgrade (`AGENTS.md` §4).
+`@tak-ps/cloudtak` and work in both runtime bundles and compiled-in plugins; recipes marked
+**(internal reach-in)** use relative CloudTAK imports, work **only compiled in**, and must be
+wrapped in `lib/` and re-verified on each CloudTAK upgrade (`AGENTS.md` §4). Checked against
+**CloudTAK 14.17.3**; the relative paths assume the plugin sits at
+`app/plugins-local/<name>/` (or `app/plugins/<name>/`, `api/web/plugins/<name>/`: same depth).
 
 ---
 
@@ -108,8 +111,8 @@ Server half (`server/plugin-my.ts`) — full pattern in [`03-server-routes.md`](
 import { Type } from '@sinclair/typebox';
 import Schema from '@openaddresses/batch-schema';
 import Err from '@openaddresses/batch-error';
-import Auth from '../lib/auth.js';
-import Config from '../lib/config.js';
+import Auth from '../../common/auth.js';  // 13.x api/routes/: '../lib/auth.js'
+import type Config from '../config.js';  // 13.x api/routes/: import Config from '../lib/config.js'
 
 export default async function router(schema: Schema, config: Config) {
     await schema.get('/my/widgets', {
@@ -235,6 +238,48 @@ await chat.send('message', { uid: senderUid, callsign }, mapStore.worker);
 
 ---
 
+## R10 — Keep admin-set config on the server (public API, runtime bundles)
+
+```ts
+type MyConfig = { serviceName: string; refreshSeconds: number };
+
+async enable(): Promise<void> {
+    const config = await this.api.settings.get<MyConfig>('config')
+        ?? { serviceName: 'default', refreshSeconds: 60 };
+    // …use it…
+}
+
+// In an admin-only panel (the server refuses writes from non-admins):
+await this.api.settings.set('config', { serviceName: 'north', refreshSeconds: 30 });
+```
+
+Values are visible to every signed-in user, so never store a secret here. Compiled-in plugins
+can't use `api.settings` (it throws); use a server route and table instead (R3).
+
+---
+
+## R11 — Add a map control button (public API, 14.5.1+)
+
+```ts
+import { markRaw } from 'vue';
+import { IconRadar } from '@tabler/icons-vue';
+
+async enable(): Promise<void> {
+    this.api.controls.add({
+        key: 'plugin-my-radar',
+        icon: markRaw(IconRadar),
+        title: 'Toggle radar',
+        active: () => this.radarOn,          // getter: re-read when it changes (if reactive)
+        onClick: () => { this.radarOn = !this.radarOn; },
+    });
+}
+async disable(): Promise<void> { this.api.controls.remove('plugin-my-radar'); }
+```
+
+Make `radarOn` a `ref` if the highlight should follow it.
+
+---
+
 ## Recipe → doc cross-reference
 
 | Recipe | Stability | Deep dive |
@@ -246,3 +291,5 @@ await chat.send('message', { uid: senderUid, callsign }, mapStore.worker);
 | R5 float / R6 bottom bar | public | [02](02-plugin-api-reference.md) |
 | R7 map / R8 breadcrumb | public | [02](02-plugin-api-reference.md) |
 | R9 mission log/chat | internal | dispatcher `lib/map-marker.ts` |
+| R10 settings | public, bundles only | [02](02-plugin-api-reference.md) |
+| R11 controls | public | [02](02-plugin-api-reference.md) |

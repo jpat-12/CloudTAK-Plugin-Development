@@ -6,29 +6,55 @@
   Keep panels self-contained: fetch on mount, render state, handle empty/error explicitly.
 -->
 <template>
-    <div class="px-3 py-2">
-        <div class="d-flex align-items-center mb-3">
-            <IconPuzzle :size="20" class="me-2" />
-            <h3 class="m-0">Example Plugin</h3>
+    <div class='px-3 py-2'>
+        <div class='d-flex align-items-center mb-3'>
+            <IconPuzzle
+                :size='20'
+                class='me-2'
+            />
+            <h3 class='m-0'>
+                Example Plugin
+            </h3>
         </div>
 
-        <p class="text-secondary">
+        <p class='text-secondary'>
             This panel is served by the example CloudTAK plugin. Replace it with your own UI.
         </p>
 
-        <button class="btn btn-primary" :disabled="loading" @click="load">
+        <button
+            class='btn btn-primary'
+            :disabled='loading'
+            @click='load'
+        >
             {{ loading ? 'Loading…' : 'Call server route' }}
         </button>
 
-        <div v-if="error" class="text-danger mt-3">{{ error }}</div>
+        <div
+            v-if='error'
+            class='text-danger mt-3'
+        >
+            {{ error }}
+        </div>
 
-        <ul v-else-if="widgets.length" class="list-unstyled mt-3">
-            <li v-for="w in widgets" :key="w.id" class="py-1 border-bottom">
-                {{ w.name }} <span class="text-secondary">({{ w.id }})</span>
+        <ul
+            v-else-if='widgets.length'
+            class='list-unstyled mt-3'
+        >
+            <li
+                v-for='w in widgets'
+                :key='w.id'
+                class='py-1 border-bottom'
+            >
+                {{ w.name }} <span class='text-secondary'>({{ w.id }})</span>
             </li>
         </ul>
 
-        <p v-else-if="loaded" class="text-secondary mt-3">No widgets yet.</p>
+        <p
+            v-else-if='loaded'
+            class='text-secondary mt-3'
+        >
+            No widgets yet.
+        </p>
     </div>
 </template>
 

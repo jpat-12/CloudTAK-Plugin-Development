@@ -1,8 +1,12 @@
 // CloudTAK plugin — example scaffold (web half entry point).
 //
-// Once installed, this file lands at:  CloudTAK/api/web/plugins/<name>/index.ts
-// CloudTAK discovers it with a BUILD-TIME glob (plugins/*/index.ts) and drives it through the
-// install → (enable ⇄ disable) lifecycle. See ../../AGENTS.md and ../../docs/01-architecture.md.
+// Once installed, this file lands at:
+//   CloudTAK 14.x:  CloudTAK/app/plugins-local/<name>/index.ts, loaded through the one-line
+//                   shim app/plugins/<name>.ts that install.sh writes (see ../../docs/00-cloudtak-14.md)
+//   older:          CloudTAK/api/web/plugins/<name>/index.ts
+// CloudTAK discovers it with a BUILD-TIME glob (plugins/*.ts, plugins/*/index.ts) and drives it
+// through the install → (enable ⇄ disable) lifecycle. See ../../AGENTS.md and
+// ../../docs/01-architecture.md.
 //
 // The pattern below is the canonical "menu item → panel" plugin:
 //   • install():  register the ROUTE (once).

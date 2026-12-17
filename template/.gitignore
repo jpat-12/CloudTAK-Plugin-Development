@@ -1,0 +1,46 @@
+# From the TAK development template (templates/gitignore/webtak-cloudtak.gitignore).
+# Copy to the root of a plugin repo made from this template.
+
+# Dependencies & build
+node_modules/
+dist/
+build/
+.cache/
+.parcel-cache/
+.next/
+.nuxt/
+coverage/
+*.tsbuildinfo
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+*.log
+
+# Env / secrets — NEVER commit
+.env
+.env.*
+!.env.example
+.env.local
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+secrets.json
+
+# TAK endpoints / certs / captures
+*.har
+*.pcap
+CoreConfig.xml
+
+# IDE / OS
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+*~
