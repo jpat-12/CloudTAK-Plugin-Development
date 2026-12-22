@@ -8,6 +8,32 @@ client for the [TAK](https://tak.gov) — Team Awareness Kit — ecosystem).
 This repo is documentation + a copy-paste template. It is **not** itself a plugin you
 install. Use it to understand the plugin contract, then build your own plugin against it.
 
+**Is this for you?** Yes, if you want to add your own screen or tool to CloudTAK and can write some
+TypeScript. TAK is a family of map apps that show a team where everyone is, and CloudTAK is the one that
+runs in a web browser. If you only want to *use* CloudTAK, see
+[CloudTAK's own repo](https://github.com/dfpc-coe/CloudTAK).
+
+## Quick start: get the template running
+
+You need a CloudTAK server you can safely rebuild (not one people rely on), a login there that can use `docker`,
+git, and some knowledge of TypeScript and [Vue 3](https://vuejs.org).
+
+1. Get this repo and install the template plugin into your CloudTAK folder. This rebuilds CloudTAK, so it takes
+   several minutes:
+
+   ```bash
+   git clone https://github.com/jpat-12/CloudTAK-Plugin-Development.git
+   cd CloudTAK-Plugin-Development/template
+   ./install.sh /path/to/CloudTAK
+   ```
+
+2. In CloudTAK, choose **Settings → Refresh App**. The template's item should now be in the menu.
+3. Copy `template/` to a new repo, rename it, and change it a little at a time. The recipes in
+   [`docs/05-recipes.md`](docs/05-recipes.md) cover the common jobs.
+
+To take the template out again: `./install.sh --remove /path/to/CloudTAK`. If something fails, see
+[`docs/06-troubleshooting.md`](docs/06-troubleshooting.md).
+
 > Verified against **CloudTAK 14.17.3** (2026-12-15). CloudTAK 14 added runtime plugin bundles,
 > moved the source tree and changed how compiled-in plugins must be laid out:
 > **[`docs/00-cloudtak-14.md`](docs/00-cloudtak-14.md)** lists what changed. The plugin API is
@@ -86,12 +112,10 @@ export default class HelloPlugin implements PluginInstance {
 ## Reference implementations to read
 
 - **[`template/`](template/)** in this repo — minimal and heavily commented.
-- The **CloudTAK Dispatcher plugin** (`cloudtak-dispatcher-plugin`) — a full real-world
-  plugin: two halves, its own Postgres tables, map markers routed into DataSync feeds,
-  mission chat. The single best worked example of everything in these docs.
 - **`app/plugins/example.ts`** inside the CloudTAK repo — the upstream no-op example.
 - **`dfpc-coe/CloudTAK-Plugin-Sample`** on GitHub — the upstream sample, a runtime bundle since
   December 2026, built with **`@tak-ps/plugin`** (`dfpc-coe/plugin-base`).
 - The contract itself: **`app/plugin.ts`** in the CloudTAK repo (13.x: `api/web/plugin.ts`) is
   the source of truth.
-  When these docs and that file disagree, the file wins — tell me and I'll fix the docs.
+  When these docs and that file disagree, the file wins. Please
+  [open an issue](https://github.com/jpat-12/CloudTAK-Plugin-Development/issues) so the docs can be fixed.
