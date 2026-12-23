@@ -1,0 +1,66 @@
+name: Build in CloudTAK
+
+# Installs template/ into a real CloudTAK checkout and runs the same lint, type check and build
+# steps as CloudTAK's Dockerfile. No Docker image, database or TAK Server is involved, so this
+# proves the template compiles in CloudTAK, not that it behaves correctly at runtime.
+
+on:
+  pull_request:
+    paths: ['template/**', '.github/workflows/build-in-cloudtak.yml']
+  push:
+    branches: [dev, main]
+    paths: ['template/**', '.github/workflows/build-in-cloudtak.yml']
+  workflow_dispatch:
+    inputs:
+      cloudtak:
+        description: CloudTAK tag to build against (blank = the pinned one)
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  # Bump together with the "Verified against" line in README.md.
+  CLOUDTAK_TAG: ${{ inputs.cloudtak || 'v14.19.2' }}
+
+jobs:
+  build:
+    name: Compile the template
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 26 # same as CloudTAK's Dockerfile
+
+      - name: Get CloudTAK
+        run: git clone --quiet --depth 1 --branch "$CLOUDTAK_TAG" https://github.com/dfpc-coe/CloudTAK.git "$RUNNER_TEMP/CloudTAK"
+
+      - name: Install the template
+        run: template/install.sh --no-build "$RUNNER_TEMP/CloudTAK"
+
+      - name: Install CloudTAK's dependencies
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/CloudTAK/api"
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/CloudTAK/app"
+
+      - name: Web half - lint, type check, build
+        working-directory: ${{ runner.temp }}/CloudTAK/app
+        run: |
+          npm run lint
+          npx eslint --config eslint.config.js plugins-local/ # CloudTAK's own lint skips this folder
+          npm run check
+          npm run build
+
+      - name: Web half - the plugin is in the built app
+        run: grep -rlq "plugin-example" "$RUNNER_TEMP/CloudTAK/app/dist" || { echo "::error::The template is not in CloudTAK's build output."; exit 1; }
+
+      - name: Server half - lint and build
+        working-directory: ${{ runner.temp }}/CloudTAK/api
+        run: |
+          npm run lint
+          npm run build
