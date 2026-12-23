@@ -212,6 +212,27 @@ as a moving target:
   `mapStore.worker.db`, `SubscriptionChat`, `std()`) break between versions — wrap them in
   `lib/` and re-verify on each bump (`AGENTS.md` §4). Bundles can't use them at all.
 
+### Which tag of this guide to use
+
+This guide is tagged once per CloudTAK version it was checked against: `cloudtak-<version>`, for
+example `cloudtak-14.19.2`. Use the newest tag that isn't newer than your CloudTAK. `dev` and `main`
+follow the newest check.
+
+| Guide tag | CloudTAK | What was checked |
+|---|---|---|
+| `cloudtak-14.19.2` | 14.19.2 (2026-12-21) | The template lints, type-checks and builds in CI. `app/plugin.ts`, `app/src/main.ts`, `app/src/plugin-loader.ts`, `api/nginx.conf.js`, `app/eslint.config.js` and `.dockerignore` are the same as in 14.17.3; `app/src/std.ts` gained a tile-config helper (`getTilesConfig`). |
+| (not tagged) | 14.17.3 (2026-12-15) | The text of the docs was written against this version. |
+
+To add a version:
+
+1. Run the **Build in CloudTAK** workflow with the new CloudTAK tag. If it fails, fix the template and docs.
+2. Compare the files named in the table between the two CloudTAK tags, and update the docs for any change.
+3. Set `CLOUDTAK_TAG` in `.github/workflows/build-in-cloudtak.yml`, add a row above, and merge to `main`.
+4. Tag that commit `cloudtak-<version>`. If the docs are corrected later for the same version, tag
+   `cloudtak-<version>-r2`; don't move a tag.
+
+A tag says the template compiles there. It doesn't say it was run on a server.
+
 ---
 
 ## Mental model summary
