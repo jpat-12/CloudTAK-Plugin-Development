@@ -34,11 +34,11 @@ git, and some knowledge of TypeScript and [Vue 3](https://vuejs.org).
 To take the template out again: `./install.sh --remove /path/to/CloudTAK`. If something fails, see
 [`docs/06-troubleshooting.md`](docs/06-troubleshooting.md).
 
-> Verified against **CloudTAK 14.17.3** (2026-12-15). CloudTAK 14 added runtime plugin bundles,
+> Written against **CloudTAK 14.17.3** (2026-12-15); the template also builds on **14.19.2** (2026-12-21). CloudTAK 14 added runtime plugin bundles,
 > moved the source tree and changed how compiled-in plugins must be laid out:
 > **[`docs/00-cloudtak-14.md`](docs/00-cloudtak-14.md)** lists what changed. The plugin API is
 > still moving — see [`docs/01-architecture.md`](docs/01-architecture.md#versioning--stability)
-> for how to pin and survive version drift.
+> for how to pin, survive version drift, and pick the tag of this guide for your CloudTAK.
 
 ---
 
