@@ -91,7 +91,8 @@ else
     echo "ERROR: $CT_DIR doesn't look like a CloudTAK checkout (no app/plugin.ts or api/web/plugin.ts)." >&2
     exit 1
 fi
-CT_VERSION="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$CT_DIR/package.json" 2>/dev/null | head -1)"
+# "|| true": only shown below, and without it a missing package.json ends the script with no message.
+CT_VERSION="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$CT_DIR/package.json" 2>/dev/null | head -1 || true)"
 
 echo "CloudTAK:  $CT_DIR (${CT_VERSION:-unknown version}, $LAYOUT layout)"
 echo "Plugin:    $REPO_DIR"
