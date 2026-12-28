@@ -8,6 +8,12 @@ client for the [TAK](https://tak.gov) — Team Awareness Kit — ecosystem).
 This repo is documentation + a copy-paste template. It is **not** itself a plugin you
 install. Use it to understand the plugin contract, then build your own plugin against it.
 
+## What it looks like
+
+![A panel titled Example Plugin beside a map, with a Call server route button and a list of three widgets](docs/images/template-panel.png)
+
+*The template's panel after pressing its button, which reads a list from the plugin's own server route. Made-up data; this is the template's panel shown outside CloudTAK.*
+
 **Is this for you?** Yes, if you want to add your own screen or tool to CloudTAK and can write some
 TypeScript. TAK is a family of map apps that show a team where everyone is, and CloudTAK is the one that
 runs in a web browser. If you only want to *use* CloudTAK, see
